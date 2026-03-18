@@ -1,0 +1,20 @@
+[package]
+name = "zwift-whoosh"
+version = "0.1.0"
+edition = "2021"
+description = "Lightweight Zwift controller bridge to MyWhoosh HD for Windows"
+
+[dependencies]
+btleplug = "0.11"
+tokio = { version = "1", features = ["full"] }
+prost = "0.13"
+serde_json = "1"
+log = "0.4"
+env_logger = "0.11"
+uuid = "1"
+futures = "0.3"
+
+[profile.release]
+opt-level = "z"
+strip = true
+codegen-units = 1
