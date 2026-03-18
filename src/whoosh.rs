@@ -2,13 +2,18 @@ use std::sync::Arc;
 
 use log::{debug, error, info, warn};
 use serde_json::json;
-use tokio::io::AsyncWriteExt;
-use tokio::net::{TcpListener, TcpStream};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::tcp::OwnedWriteHalf;
+use tokio::net::TcpListener;
 use tokio::sync::{mpsc, Mutex};
 
 use crate::zwift::{InGameAction, WhooshAction};
 
 const PORT: u16 = 21587;
+
+/// MyWhoosh expects this message so it considers the Link connection ready.
+const CONNECTED_DEVICES_LIST: &[u8] =
+    b"{\"ConnectedDevices\":[],\"MessageType\":\"ConnectedDevicesList\"}\n";
 
 pub async fn run_server(mut action_rx: mpsc::Receiver<WhooshAction>) {
     let listener = match TcpListener::bind(format!("0.0.0.0:{PORT}")).await {
@@ -21,15 +26,29 @@ pub async fn run_server(mut action_rx: mpsc::Receiver<WhooshAction>) {
     info!("MyWhoosh Link server listening on port {PORT}");
     info!("Open MyWhoosh HD — it will auto-connect here");
 
-    let client: Arc<Mutex<Option<TcpStream>>> = Arc::new(Mutex::new(None));
+    let client: Arc<Mutex<Option<OwnedWriteHalf>>> = Arc::new(Mutex::new(None));
     let client_for_accept = client.clone();
 
     tokio::spawn(async move {
         loop {
             match listener.accept().await {
-                Ok((stream, addr)) => {
+                Ok((mut stream, addr)) => {
                     info!("MyWhoosh connected from {addr}");
-                    *client_for_accept.lock().await = Some(stream);
+                    if let Err(e) = stream.write_all(CONNECTED_DEVICES_LIST).await {
+                        warn!("Handshake send failed: {e}");
+                        continue;
+                    }
+                    let (mut reader, writer) = stream.into_split();
+                    tokio::spawn(async move {
+                        let mut buf = [0u8; 4096];
+                        loop {
+                            match reader.read(&mut buf).await {
+                                Ok(0) | Err(_) => break,
+                                Ok(_) => {}
+                            }
+                        }
+                    });
+                    *client_for_accept.lock().await = Some(writer);
                 }
                 Err(e) => error!("TCP accept error: {e}"),
             }
@@ -67,6 +86,12 @@ fn action_to_json(action: &WhooshAction) -> Option<String> {
         }
         WhooshAction::ButtonPress(InGameAction::SteerRight) => {
             json!({"MessageType":"Controls","InGameControls":{"Steering":"1"}})
+        }
+        WhooshAction::ButtonPress(InGameAction::Up) => {
+            json!({"MessageType":"Controls","InGameControls":{"Forward":"true"}})
+        }
+        WhooshAction::ButtonPress(InGameAction::Down) => {
+            json!({"MessageType":"Controls","InGameControls":{"UTurn":"true"}})
         }
         WhooshAction::ButtonRelease(InGameAction::SteerLeft | InGameAction::SteerRight) => {
             json!({"MessageType":"Controls","InGameControls":{"Steering":"0"}})

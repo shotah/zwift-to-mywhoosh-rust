@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2021"
 description = "Lightweight Zwift controller bridge to MyWhoosh HD for Windows"
 
+[lib]
+name = "zwift_whoosh"
+crate-type = ["cdylib", "rlib"]
+
 [dependencies]
 btleplug = "0.11"
 tokio = { version = "1", features = ["full"] }
@@ -13,6 +17,10 @@ log = "0.4"
 env_logger = "0.11"
 uuid = "1"
 futures = "0.3"
+
+[package.metadata.android.signing.release]
+path = "android-release.keystore"
+keystore_password = "android"
 
 [profile.release]
 opt-level = "z"

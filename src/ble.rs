@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use btleplug::api::{Central, CentralEvent, Manager as _, Peripheral as _, ScanFilter, WriteType};
 use btleplug::platform::{Manager, Peripheral};
 use futures::StreamExt;
-use log::{debug, error, info, warn};
+use log::{debug, error, info, trace, warn};
 use tokio::sync::mpsc;
 
 use crate::zwift::{self, DeviceType, InGameAction, WhooshAction};
@@ -18,11 +18,8 @@ pub async fn run(action_tx: mpsc::Sender<WhooshAction>) -> Result<(), Box<dyn st
 
     info!("BLE adapter: {}", adapter.adapter_info().await?);
 
-    adapter
-        .start_scan(ScanFilter {
-            services: vec![zwift::ZWIFT_CUSTOM_SERVICE, zwift::ZWIFT_RIDE_CUSTOM_SERVICE],
-        })
-        .await?;
+    info!("Starting broad BLE scan...");
+    adapter.start_scan(ScanFilter::default()).await?;
     info!("Scanning for Zwift devices...");
 
     let mut events = adapter.events().await?;
@@ -44,6 +41,20 @@ pub async fn run(action_tx: mpsc::Sender<WhooshAction>) -> Result<(), Box<dyn st
             _ => continue,
         };
 
+        let name = props.local_name.clone().unwrap_or_else(|| "Unknown".into());
+        let services = props
+            .services
+            .iter()
+            .map(|uuid| uuid.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mfg_ids = props
+            .manufacturer_data
+            .keys()
+            .map(|id| id.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+
         let device_type = props
             .manufacturer_data
             .get(&zwift::ZWIFT_MANUFACTURER_ID)
@@ -52,17 +63,27 @@ pub async fn run(action_tx: mpsc::Sender<WhooshAction>) -> Result<(), Box<dyn st
 
         let device_type = match device_type {
             Some(dt) => dt,
-            None => continue,
+            None => {
+                trace!(
+                    "Ignoring device without Zwift manufacturer match: id={id:?} name={name}"
+                );
+                continue;
+            }
         };
+
+        debug!(
+            "Matched Zwift device: id={id:?} name={name} rssi={:?} services=[{}] manufacturer_ids=[{}]",
+            props.rssi,
+            services,
+            mfg_ids
+        );
 
         let device_id = id.to_string();
         if !seen.insert(device_id.clone()) {
+            debug!("Already handled {device_type}: id={id:?} name={name}");
             continue;
         }
 
-        let name = props
-            .local_name
-            .unwrap_or_else(|| "Unknown".into());
         info!("Found {device_type}: {name}");
 
         let tx = action_tx.clone();
