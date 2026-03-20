@@ -84,12 +84,13 @@ pub async fn run(action_tx: mpsc::Sender<WhooshAction>) -> Result<(), Box<dyn st
             continue;
         }
 
-        info!("Found {device_type}: {name}");
+        info!("Found {device_type}: {name} (id={device_id})");
 
         let tx = action_tx.clone();
         tokio::spawn(async move {
+            info!("Attempting to connect to {device_type}...");
             if let Err(e) = handle_device(peripheral, device_type, tx).await {
-                error!("{device_type} error: {e}");
+                error!("{device_type} connection/operation error: {e}");
             }
         });
     }
@@ -102,8 +103,22 @@ async fn handle_device(
     device_type: DeviceType,
     action_tx: mpsc::Sender<WhooshAction>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    peripheral.connect().await?;
-    info!("{device_type} connected");
+    info!("Connecting to {device_type}...");
+    
+    // Check if already connected
+    if peripheral.is_connected().await? {
+        info!("{device_type} already connected, skipping connection attempt");
+    } else {
+        // Add a timeout to the connection attempt (10 seconds)
+        match tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            peripheral.connect()
+        ).await {
+            Ok(Ok(_)) => info!("{device_type} connected successfully"),
+            Ok(Err(e)) => return Err(format!("Connection failed: {e}").into()),
+            Err(_) => return Err("Connection timeout after 10 seconds".into()),
+        }
+    }
 
     peripheral.discover_services().await?;
     let chars = peripheral.characteristics();

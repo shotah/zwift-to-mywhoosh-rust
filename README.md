@@ -1,19 +1,19 @@
 # zwift-whoosh
 
 A lightweight Windows CLI that bridges Zwift BLE controllers to MyWhoosh
-via the MyWhoosh Link protocol. One small binary, no UI, no framework overhead.
+via keyboard shortcuts. One small binary, no UI, no framework overhead.
 
 ## What it does
 
 ```
-Zwift Click/Play/Ride  --(BLE)-->  zwift-whoosh  --(TCP/JSON)-->  MyWhoosh
+Zwift Click/Play/Ride  --(BLE)-->  zwift-whoosh  --(Keyboard)-->  MyWhoosh HD
 ```
 
 - Scans for and auto-connects to Zwift BLE controllers
-- Translates button presses to MyWhoosh Link JSON commands
-- Runs a TCP server on port 21587 (same protocol as the official MyWhoosh Link app)
+- Translates button presses to MyWhoosh keyboard shortcuts
+- Sends keyboard events directly to the active window (MyWhoosh must be in focus)
 
-**Why it doesn’t work from the PC alone:** MyWhoosh doesn’t discover Link on the LAN. When you use the official Link app on your phone, the **phone** registers its local IP (e.g. `192.168.1.123`) with MyWhoosh’s servers. The **game** (on PC or tablet) then asks those servers “where is this user’s Link?” and gets back the phone’s IP. It connects only to that address. Our bridge on the PC never registers anywhere, so the game has no reason to connect to it and will keep using the phone’s IP. To use this bridge you either run it on the phone (Android build / sideload) so the game still connects to the phone, or use a workaround (manual Link IP in the game if available, or make the PC answer as the phone’s IP). See [troubleshooting/MYWHOOSH_LINK_PROTOCOL.md](troubleshooting/MYWHOOSH_LINK_PROTOCOL.md) for details.
+**No TCP server, no Link protocol, no phone needed!** This approach uses MyWhoosh's built-in keyboard shortcuts, so it works immediately on Windows without any network configuration.
 
 ## Supported devices
 
@@ -26,14 +26,40 @@ Zwift Click/Play/Ride  --(BLE)-->  zwift-whoosh  --(TCP/JSON)-->  MyWhoosh
 
 ## Supported MyWhoosh actions
 
-| Zwift Button | MyWhoosh Action |
-|---|---|
-| Left shift / paddle / side button | Gear down |
-| Right shift / paddle / side button | Gear up |
-| Left D-pad / navigation | Steer left (hold) |
-| Right D-pad / navigation | Steer right (hold) |
+| Zwift Button | MyWhoosh Keyboard Shortcut | Action |
+|---|---|---|
+| Left shift / paddle / side button | `K` | Gear down |
+| Right shift / paddle / side button | `I` | Gear up |
+| Left D-pad / navigation | `←` or `A` | Steer left |
+| Right D-pad / navigation | `→` or `D` | Steer right |
+| Menu / UI toggle | `U` | Toggle minimal UI |
+| A button | `7` | Thumbs up emote |
+| B button | `Space` | Pause ride |
+| Y button | `5` | Elbow flick emote |
+| Z button | `6` | Toast emote |
 
-## Setup
+See [MyWhoosh keyboard shortcuts](https://mywhooshinfo.com/blog/mywhoosh-keyboard-shortcuts) for the full list of supported shortcuts.
+
+## Configuration
+
+On startup, the program looks for **`zwift-whoosh.toml`** next to `zwift-whoosh.exe`. If it is missing, a new file is created there with the default bindings (same as the table above).
+
+Edit the TOML to remap actions:
+
+- **Single character** — sends that key (e.g. `"i"`, `"7"`).
+- **Named keys** — e.g. `LeftArrow`, `RightArrow`, `Space`, `Escape`, `F11`, `Numpad2` … (see `key_from_string` in `src/config.rs` for supported names).
+- **Empty string** `""` — no key is sent for that action.
+
+## Download
+
+Ready-made **Windows x86_64** builds are published on the **Releases** tab of this repository. Each release includes:
+
+- **zwift-whoosh.exe** — portable executable (drop somewhere, run; config is created on first run).
+- **zwift-whoosh-windows-x86_64.zip** — same exe in a zip.
+
+To publish a new version, push a tag (e.g. `v0.1.0`); the [Release workflow](.github/workflows/release.yml) builds and uploads the assets.
+
+## Setup (build from source)
 
 ### Windows
 
@@ -70,10 +96,10 @@ make release-win-gnu
 stack uses `dbus`. `make release-win-gnu` needs `mingw-w64` because it uses the GNU
 Windows toolchain.
 
-### Android (sideload bridge on phone)
+### Android (optional — for future use)
 
-Run the bridge on the phone so MyWhoosh (on PC) connects to the phone as Link; the
-bridge speaks the Link protocol and forwards BLE controller input.
+Android build support is available but not needed for the keyboard-based approach.
+The Windows version works directly without any phone setup.
 
 **Install (one-time):**
 
@@ -138,10 +164,12 @@ bridge speaks the Link protocol and forwards BLE controller input.
 
 ## Usage
 
-1. Close the official MyWhoosh Link app if running (they share port 21587)
+1. **Start MyWhoosh HD** and make sure it's the active/focused window
 2. Run `zwift-whoosh.exe`
 3. Turn on your Zwift controller(s)
-4. Open MyWhoosh — it auto-connects to the bridge
+4. Press buttons on your controllers — they'll send keyboard shortcuts to MyWhoosh
+
+**Important:** MyWhoosh must be the active window (in focus) for keyboard shortcuts to work. The bridge sends keyboard events globally, but games typically only respond to input when they're focused.
 
 For verbose output:
 
