@@ -1,14 +1,12 @@
-# Publish a release when you push a tag like v0.1.0 or v1.0.0.
+# Build and publish a release on every push to main.
 # Artifacts: portable .exe + .zip (exe inside) for Windows x86_64.
-#
-# To release: git tag v0.1.0 && git push origin v0.1.0
 
 name: Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches:
+      - main
 
 permissions:
   contents: write
@@ -21,7 +19,9 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Rust
-        uses: dtolnay/rust-action@stable
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
 
       - name: Build release
         run: cargo build --release
@@ -33,12 +33,26 @@ jobs:
           if (-not (Test-Path $exe)) { throw "Missing $exe" }
           Compress-Archive -Path $exe -DestinationPath zwift-whoosh-windows-x86_64.zip -Force
 
+      - name: Get version and commit info
+        id: meta
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"' | ForEach-Object { $_.Matches.Groups[1].Value })
+          $sha = "${{ github.sha }}".Substring(0, 7)
+          echo "version=$version" >> $env:GITHUB_OUTPUT
+          echo "tag=v$version-$sha" >> $env:GITHUB_OUTPUT
+          echo "name=v$version ($sha)" >> $env:GITHUB_OUTPUT
+
       - name: Create GitHub Release and upload assets
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Release ${{ steps.meta.outputs.name }}
           files: |
             target/release/zwift-whoosh.exe
             zwift-whoosh-windows-x86_64.zip
           generate_release_notes: true
+          draft: false
+          prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
